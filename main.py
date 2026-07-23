@@ -1,20 +1,137 @@
+import os
 import cv2
 import time
+import math
 
 from detector.detector import VisionDetector
-from ui.drawing import draw_segmentation, draw_counter, draw_fps
-from ai.learner import learn
 
+from ai.learner import Learner
+from ai.recognition import Recognizer
+
+from ui.popup import Popup
+
+from ui.drawing import (
+    draw_segmentation,
+    draw_counter,
+    draw_fps,
+    draw_hud,
+    highlight_selected
+)
+
+
+# --------------------------------------------------
+# Create folders
+# --------------------------------------------------
+
+os.makedirs("screenshots", exist_ok=True)
+os.makedirs("logs", exist_ok=True)
+
+
+# --------------------------------------------------
+# Initialize
+# --------------------------------------------------
 
 detector = VisionDetector()
+
+learner = Learner()
+
+recognizer = Recognizer()
+
+popup = Popup()
+
+
+# --------------------------------------------------
+# Camera
+# --------------------------------------------------
 
 camera = cv2.VideoCapture(0)
 
 camera.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
 camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
 
+
+# --------------------------------------------------
+# Variables
+# --------------------------------------------------
+
 prev_time = time.time()
 
+fps = 0
+
+detections = []
+
+selected_box = None
+
+selected_index = -1
+
+current_frame = None
+
+
+# --------------------------------------------------
+# Mouse Selection
+# --------------------------------------------------
+
+def mouse_callback(event, x, y, flags, param):
+
+    global selected_box
+    global selected_index
+    global detections
+
+    if event != cv2.EVENT_LBUTTONDOWN:
+        return
+
+    if len(detections) == 0:
+        return
+
+    best_distance = 999999
+
+    best_box = None
+
+    best_index = -1
+
+    for index, detection in enumerate(detections):
+
+        x1, y1, x2, y2 = detection["box"]
+
+        cx = (x1 + x2) // 2
+        cy = (y1 + y2) // 2
+
+        distance = math.sqrt(
+            (cx - x) ** 2 +
+            (cy - y) ** 2
+        )
+
+        if distance < best_distance:
+
+            best_distance = distance
+
+            best_box = detection["box"]
+
+            best_index = index
+
+    selected_box = best_box
+
+    selected_index = best_index
+
+    learner.set_box(best_box)
+
+
+# --------------------------------------------------
+# Window
+# --------------------------------------------------
+
+window_name = "SmartVisionAI"
+
+cv2.namedWindow(window_name)
+
+cv2.setMouseCallback(
+    window_name,
+    mouse_callback
+)
+
+# --------------------------------------------------
+# Main Loop
+# --------------------------------------------------
 
 while True:
 
@@ -23,97 +140,173 @@ while True:
     if not ret:
         break
 
+    current_frame = frame.copy()
+
+    # ----------------------------------------------
+
     results = detector.detect(frame)
 
-    boxes = []
-
-    for box in results[0].boxes:
-        boxes.append(box.xyxy[0])
-
-    frame, counts = draw_segmentation(frame, results)
-
-    current = time.time()
-
-    fps = 1 / (current - prev_time)
-
-    prev_time = current
-
-    draw_fps(frame, fps)
-
-    draw_counter(frame, counts)
-
-    width = frame.shape[1]
-    height = frame.shape[0]
-
-    panel_x = width - 250
-
-    cv2.rectangle(
+    frame, counts, detections = draw_segmentation(
         frame,
-        (panel_x, 0),
-        (width, height),
-        (40, 40, 40),
-        -1
+        results,
+        recognizer
     )
 
-    cv2.putText(
-        frame,
-        "FUNCTIONS",
-        (panel_x + 20, 40),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.9,
-        (255, 255, 255),
-        2
-    )
+    # ----------------------------------------------
 
-    options = [
-        "[N] Learn Object",
-        "[S] Screenshot",
-        "[R] Reset Database",
-        "[L] View Learned",
-        "[C] Clear Logs",
-        "[Q] Quit"
-    ]
+    if selected_box is not None:
 
-    y = 90
-
-    for item in options:
-
-        cv2.putText(
+        highlight_selected(
             frame,
-            item,
-            (panel_x + 15, y),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.65,
-            (0, 255, 255),
-            2
+            selected_box
         )
 
-        y += 45
+        learner.draw_selection(frame)
 
-    cv2.imshow("SmartVisionAI", frame)
+        learner.draw_preview(frame)
 
-    key = cv2.waitKey(1)
+    # ----------------------------------------------
 
-    print(key)
+    current_time = time.time()
+
+    fps = 1 / (current_time - prev_time)
+
+    prev_time = current_time
+
+    # ----------------------------------------------
+
+    draw_fps(
+        frame,
+        fps
+    )
+
+    draw_counter(
+        frame,
+        counts
+    )
+
+    draw_hud(
+        frame,
+        fps,
+        counts,
+        learner,
+        recognizer
+    )
+
+    # ----------------------------------------------
+
+    popup.draw(frame)
+
+    # ----------------------------------------------
+
+    cv2.imshow(
+        window_name,
+        frame
+    )
+
+    key = cv2.waitKey(1) & 0xFF
+
+    popup.handle_key(key)
+
+    # ----------------------------------------------
+    # Popup Finished
+    # ----------------------------------------------
+
+    if popup.has_result():
+
+        object_name = popup.get_result()
+
+        success = learner.learn(
+            current_frame,
+            object_name
+        )
+
+        if success:
+
+            recognizer.reload()
+
+    # ----------------------------------------------
+    # Quit
+    # ----------------------------------------------
 
     if key == ord("q"):
+
         break
+
+    # ----------------------------------------------
+    # Screenshot
+    # ----------------------------------------------
 
     elif key == ord("s"):
 
-        filename = f"screenshots/{int(time.time())}.png"
+        filename = (
+            f"screenshots/"
+            f"{int(time.time())}.png"
+        )
 
-        cv2.imwrite(filename, frame)
+        cv2.imwrite(
+            filename,
+            current_frame
+        )
 
-        print("Screenshot Saved")
+        print(
+            f"Screenshot Saved : {filename}"
+        )
+
+    # ----------------------------------------------
+    # Learn Object
+    # ----------------------------------------------
 
     elif key == ord("n"):
 
-        if len(boxes) > 0:
-            learn(frame, boxes[0])
+        if learner.has_selection():
+
+            popup.open()
 
         else:
-            print("No object detected.")
+
+            print(
+                "Select an object first."
+            )
+            
+                # ----------------------------------------------
+    # List Learned Objects
+    # ----------------------------------------------
+
+    elif key == ord("l"):
+
+        objects = recognizer.list_objects()
+
+        print("\n========== LEARNED OBJECTS ==========")
+
+        if len(objects) == 0:
+
+            print("No learned objects.")
+
+        else:
+
+            for index, name in enumerate(objects, start=1):
+
+                print(f"{index}. {name}")
+
+        print("====================================\n")
+
+    # ----------------------------------------------
+    # Clear Database
+    # ----------------------------------------------
+
+    elif key == ord("c"):
+
+        recognizer.clear()
+
+        learner.last_object = "None"
+
+        print("Recognition database cleared.")
+
+# --------------------------------------------------
+# Cleanup
+# --------------------------------------------------
 
 camera.release()
+
 cv2.destroyAllWindows()
