@@ -9,6 +9,7 @@ from ai.learner import Learner
 from ai.recognition import Recognizer
 
 from ui.popup import Popup
+from ui.notifications import Notifications
 
 from ui.drawing import (
     draw_segmentation,
@@ -18,14 +19,12 @@ from ui.drawing import (
     highlight_selected
 )
 
-
 # --------------------------------------------------
 # Create folders
 # --------------------------------------------------
 
 os.makedirs("screenshots", exist_ok=True)
 os.makedirs("logs", exist_ok=True)
-
 
 # --------------------------------------------------
 # Initialize
@@ -39,6 +38,7 @@ recognizer = Recognizer()
 
 popup = Popup()
 
+notifications = Notifications()
 
 # --------------------------------------------------
 # Camera
@@ -48,7 +48,6 @@ camera = cv2.VideoCapture(0)
 
 camera.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
 camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-
 
 # --------------------------------------------------
 # Variables
@@ -66,9 +65,10 @@ selected_index = -1
 
 current_frame = None
 
+window_name = "SmartVisionAI"
 
 # --------------------------------------------------
-# Mouse Selection
+# Mouse Callback
 # --------------------------------------------------
 
 def mouse_callback(event, x, y, flags, param):
@@ -76,6 +76,18 @@ def mouse_callback(event, x, y, flags, param):
     global selected_box
     global selected_index
     global detections
+
+    if event == cv2.EVENT_MOUSEWHEEL:
+
+        if flags > 0:
+            notifications.scroll_up()
+        else:
+            notifications.scroll_down()
+
+        return
+
+    if popup.is_open():
+        return
 
     if event != cv2.EVENT_LBUTTONDOWN:
         return
@@ -119,8 +131,6 @@ def mouse_callback(event, x, y, flags, param):
 # --------------------------------------------------
 # Window
 # --------------------------------------------------
-
-window_name = "SmartVisionAI"
 
 cv2.namedWindow(window_name)
 
@@ -193,11 +203,9 @@ while True:
         recognizer
     )
 
-    # ----------------------------------------------
+    notifications.draw(frame)
 
     popup.draw(frame)
-
-    # ----------------------------------------------
 
     cv2.imshow(
         window_name,
@@ -206,26 +214,30 @@ while True:
 
     key = cv2.waitKey(1) & 0xFF
 
-    popup.handle_key(key)
+    if popup.is_open():
 
-    # ----------------------------------------------
-    # Popup Finished
-    # ----------------------------------------------
+        popup.handle_key(key)
 
-    if popup.has_result():
+        if popup.has_result():
 
-        object_name = popup.get_result()
+            object_name = popup.get_result()
 
-        success = learner.learn(
-            current_frame,
-            object_name
-        )
+            success = learner.learn(
+                current_frame,
+                object_name
+            )
 
-        if success:
+            if success:
 
-            recognizer.reload()
+                recognizer.reload()
 
-    # ----------------------------------------------
+                notifications.add(
+                    f"Learned: {object_name}"
+                )
+
+        continue
+    
+        # ----------------------------------------------
     # Quit
     # ----------------------------------------------
 
@@ -249,8 +261,8 @@ while True:
             current_frame
         )
 
-        print(
-            f"Screenshot Saved : {filename}"
+        notifications.add(
+            "Screenshot Saved"
         )
 
     # ----------------------------------------------
@@ -265,31 +277,37 @@ while True:
 
         else:
 
-            print(
-                "Select an object first."
+            notifications.add(
+                "Select an object first"
             )
-            
-                # ----------------------------------------------
-    # List Learned Objects
+
+    # ----------------------------------------------
+    # Library
     # ----------------------------------------------
 
     elif key == ord("l"):
 
         objects = recognizer.list_objects()
 
-        print("\n========== LEARNED OBJECTS ==========")
-
         if len(objects) == 0:
 
-            print("No learned objects.")
+            notifications.add(
+                "Library Empty"
+            )
 
         else:
+
+            notifications.add(
+                f"{len(objects)} Objects Loaded"
+            )
+
+            print("\n========== LIBRARY ==========")
 
             for index, name in enumerate(objects, start=1):
 
                 print(f"{index}. {name}")
 
-        print("====================================\n")
+            print("=============================\n")
 
     # ----------------------------------------------
     # Clear Database
@@ -301,9 +319,11 @@ while True:
 
         learner.last_object = "None"
 
-        print("Recognition database cleared.")
-
-# --------------------------------------------------
+        notifications.add(
+            "Recognition Database Cleared"
+        )
+        
+        # --------------------------------------------------
 # Cleanup
 # --------------------------------------------------
 

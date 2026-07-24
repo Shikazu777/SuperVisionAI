@@ -17,15 +17,15 @@ def glass_panel(frame, x1, y1, x2, y2):
         overlay,
         (x1, y1),
         (x2, y2),
-        (35, 35, 35),
+        (28, 28, 28),
         -1
     )
 
     cv2.addWeighted(
         overlay,
-        0.30,
+        0.35,
         frame,
-        0.70,
+        0.65,
         0,
         frame
     )
@@ -34,13 +34,13 @@ def glass_panel(frame, x1, y1, x2, y2):
         frame,
         (x1, y1),
         (x2, y2),
-        (180, 180, 180),
+        (90, 220, 255),
         1
     )
 
 
 # ----------------------------------------------------
-# Rounded Label
+# Modern Label
 # ----------------------------------------------------
 
 def draw_label(frame, text, x, y, color):
@@ -48,22 +48,33 @@ def draw_label(frame, text, x, y, color):
     (w, h), _ = cv2.getTextSize(
         text,
         cv2.FONT_HERSHEY_SIMPLEX,
-        0.70,
+        0.65,
         2
     )
 
+    overlay = frame.copy()
+
     cv2.rectangle(
-        frame,
+        overlay,
         (x, y - h - 18),
-        (x + w + 24, y + 4),
-        (35, 35, 35),
+        (x + w + 24, y + 6),
+        (20, 20, 20),
         -1
+    )
+
+    cv2.addWeighted(
+        overlay,
+        0.55,
+        frame,
+        0.45,
+        0,
+        frame
     )
 
     cv2.rectangle(
         frame,
         (x, y - h - 18),
-        (x + w + 24, y + 4),
+        (x + w + 24, y + 6),
         color,
         2
     )
@@ -71,9 +82,9 @@ def draw_label(frame, text, x, y, color):
     cv2.putText(
         frame,
         text,
-        (x + 10, y - 6),
+        (x + 10, y - 5),
         cv2.FONT_HERSHEY_SIMPLEX,
-        0.70,
+        0.65,
         (255, 255, 255),
         2
     )
@@ -90,12 +101,12 @@ def draw_segmentation(frame, results, recognizer=None):
     detections = []
 
     if results[0].masks is None:
+
         return frame, counts, detections
 
     masks = results[0].masks.xy
 
     boxes = results[0].boxes
-
     for mask, box in zip(masks, boxes):
 
         cls = int(box.cls[0])
@@ -105,11 +116,19 @@ def draw_segmentation(frame, results, recognizer=None):
         if conf < CONFIDENCE:
             continue
 
-        x1, y1, x2, y2 = map(int, box.xyxy[0])
+        x1, y1, x2, y2 = map(
+            int,
+            box.xyxy[0]
+        )
 
-        crop = frame[y1:y2, x1:x2]
+        crop = frame[
+            y1:y2,
+            x1:x2
+        ]
 
         label = results[0].names[cls]
+
+        similarity = None
 
         if recognizer is not None:
 
@@ -119,34 +138,83 @@ def draw_segmentation(frame, results, recognizer=None):
 
                 label = learned.upper()
 
+                similarity = score
+
         color = COLORS.get(
             label.lower(),
             (255, 255, 255)
         )
 
-        pts = np.array(mask, np.int32)
+        pts = np.array(
+            mask,
+            np.int32
+        )
+
+        overlay = frame.copy()
+
+        cv2.fillPoly(
+            overlay,
+            [pts],
+            color
+        )
+
+        cv2.addWeighted(
+            overlay,
+            0.18,
+            frame,
+            0.82,
+            0,
+            frame
+        )
 
         cv2.polylines(
             frame,
             [pts],
             True,
             color,
-            3
+            2
         )
 
-        draw_label(
+        cv2.rectangle(
             frame,
-            f"{label} {conf:.2f}",
-            x1,
-            y1,
-            color
+            (x1, y1),
+            (x2, y2),
+            color,
+            2
         )
 
-        counts[label] = counts.get(label, 0) + 1
+        if similarity is None:
+
+            draw_label(
+                frame,
+                f"{label} {conf:.2f}",
+                x1,
+                y1,
+                color
+            )
+
+        else:
+
+            draw_label(
+                frame,
+                f"{label} {similarity:.2f}",
+                x1,
+                y1,
+                color
+            )
+
+        counts[label] = (
+            counts.get(label, 0) + 1
+        )
 
         detections.append({
 
-            "box": (x1, y1, x2, y2),
+            "box": (
+                x1,
+                y1,
+                x2,
+                y2
+            ),
 
             "label": label,
 
@@ -156,29 +224,28 @@ def draw_segmentation(frame, results, recognizer=None):
 
     return frame, counts, detections
 
-
 # ----------------------------------------------------
 # FPS
 # ----------------------------------------------------
 
 def draw_fps(frame, fps):
 
-    cv2.putText(
-
+    glass_panel(
         frame,
+        18,
+        15,
+        155,
+        55
+    )
 
+    cv2.putText(
+        frame,
         f"{int(fps)} FPS",
-
-        (25, 40),
-
+        (32, 42),
         cv2.FONT_HERSHEY_SIMPLEX,
-
-        0.9,
-
-        (255, 255, 255),
-
+        0.70,
+        (255,255,255),
         2
-
     )
 
 
@@ -188,58 +255,61 @@ def draw_fps(frame, fps):
 
 def draw_counter(frame, counts):
 
+    height = max(
+        110,
+        45 + len(counts) * 28
+    )
+
     glass_panel(
         frame,
-        20,
-        65,
+        18,
+        70,
         250,
-        230
+        70 + height
     )
 
     cv2.putText(
-
         frame,
-
-        "Objects",
-
-        (40, 95),
-
+        "Detected",
+        (35,98),
         cv2.FONT_HERSHEY_SIMPLEX,
-
-        0.8,
-
-        (255, 255, 255),
-
+        0.65,
+        (255,255,255),
         2
-
     )
 
     y = 130
 
-    for obj in counts:
+    for name, value in counts.items():
 
-        cv2.putText(
-
-            frame,
-
-            f"{obj} : {counts[obj]}",
-
-            (40, y),
-
-            cv2.FONT_HERSHEY_SIMPLEX,
-
-            0.65,
-
-            COLORS.get(obj.lower(), (255,255,255)),
-
-            2
-
+        color = COLORS.get(
+            name.lower(),
+            (255,255,255)
         )
 
-        y += 30
-        
-        # ----------------------------------------------------
-# Right Side HUD
+        cv2.circle(
+            frame,
+            (38,y-6),
+            5,
+            color,
+            -1
+        )
+
+        cv2.putText(
+            frame,
+            f"{name}: {value}",
+            (52,y),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.58,
+            (240,240,240),
+            2
+        )
+
+        y += 28
+
+
+# ----------------------------------------------------
+# Right HUD
 # ----------------------------------------------------
 
 def draw_hud(
@@ -252,7 +322,7 @@ def draw_hud(
 
     h, w = frame.shape[:2]
 
-    panel_w = 260
+    panel_w = 270
 
     x = w - panel_w - 20
 
@@ -260,44 +330,44 @@ def draw_hud(
         frame,
         x,
         20,
-        w - 20,
-        390
+        w-20,
+        365
     )
 
     cv2.putText(
         frame,
         "SMARTVISION AI",
-        (x + 18, 50),
+        (x+18,48),
         cv2.FONT_HERSHEY_SIMPLEX,
-        0.8,
+        0.82,
         (255,255,255),
         2
     )
 
     cv2.line(
         frame,
-        (x + 15,65),
-        (w - 35,65),
-        (120,120,120),
+        (x+15,60),
+        (w-35,60),
+        (100,100,100),
         1
     )
 
     cv2.putText(
         frame,
-        f"FPS : {int(fps)}",
-        (x + 20,95),
+        f"FPS          : {int(fps)}",
+        (x+20,92),
         cv2.FONT_HERSHEY_SIMPLEX,
-        0.65,
+        0.58,
         (255,255,255),
         2
     )
 
     cv2.putText(
         frame,
-        f"Objects : {sum(counts.values())}",
-        (x + 20,125),
+        f"Objects      : {sum(counts.values())}",
+        (x+20,122),
         cv2.FONT_HERSHEY_SIMPLEX,
-        0.65,
+        0.58,
         (255,255,255),
         2
     )
@@ -309,8 +379,33 @@ def draw_hud(
 
     cv2.putText(
         frame,
-        f"Learned : {learned}",
-        (x + 20,155),
+        f"Library      : {learned}",
+        (x+20,152),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.58,
+        (255,255,255),
+        2
+    )
+
+    last = "None"
+
+    if learner is not None:
+        last = learner.get_last_object()
+
+    cv2.putText(
+        frame,
+        "Last Learned",
+        (x+20,195),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.60,
+        (0,220,255),
+        2
+    )
+
+    cv2.putText(
+        frame,
+        last,
+        (x+20,225),
         cv2.FONT_HERSHEY_SIMPLEX,
         0.65,
         (255,255,255),
@@ -319,163 +414,37 @@ def draw_hud(
 
     cv2.line(
         frame,
-        (x + 15,175),
-        (w - 35,175),
-        (120,120,120),
+        (x+15,245),
+        (w-35,245),
+        (100,100,100),
         1
     )
 
-    cv2.putText(
-        frame,
-        "Controls",
-        (x + 20,205),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.7,
-        (255,255,255),
-        2
-    )
-
     controls = [
-
         "N  Learn",
-
         "S  Screenshot",
-
         "L  Library",
-
-        "C  Clear",
-
+        "C  Clear Library",
         "Q  Quit"
-
     ]
 
-    y = 235
+    y = 275
 
     for item in controls:
 
         cv2.putText(
             frame,
             item,
-            (x + 20,y),
+            (x+20,y),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.60,
-            (210,210,210),
+            0.56,
+            (220,220,220),
             2
         )
 
-        y += 30
-
-    cv2.line(
-        frame,
-        (x + 15,385),
-        (w - 35,385),
-        (120,120,120),
-        1
-    )
-
-    status_y = 420
-
-    cv2.putText(
-        frame,
-        "Status",
-        (x + 20,status_y),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.70,
-        (255,255,255),
-        2
-    )
-
-    status_y += 35
-
-    cv2.circle(
-        frame,
-        (x + 28,status_y-6),
-        6,
-        (0,220,0),
-        -1
-    )
-
-    cv2.putText(
-        frame,
-        "Camera",
-        (x + 45,status_y),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.60,
-        (255,255,255),
-        2
-    )
-
-    status_y += 30
-
-    cv2.circle(
-        frame,
-        (x + 28,status_y-6),
-        6,
-        (0,220,0),
-        -1
-    )
-
-    cv2.putText(
-        frame,
-        "YOLO",
-        (x + 45,status_y),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.60,
-        (255,255,255),
-        2
-    )
-
-    status_y += 30
-
-    color = (180,180,180)
-
-    if recognizer is not None:
-        color = (0,220,0)
-
-    cv2.circle(
-        frame,
-        (x + 28,status_y-6),
-        6,
-        color,
-        -1
-    )
-
-    cv2.putText(
-        frame,
-        "CLIP",
-        (x + 45,status_y),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.60,
-        (255,255,255),
-        2
-    )
-
-    if learner is not None:
-
-        last = learner.get_last_object()
-
-        cv2.putText(
-            frame,
-            "Last Learned",
-            (x + 20,560),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.65,
-            (255,255,255),
-            2
-        )
-
-        cv2.putText(
-            frame,
-            last,
-            (x + 20,590),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.65,
-            (0,220,255),
-            2
-        )
-
-
-# ----------------------------------------------------
+        y += 28
+        
+        # ----------------------------------------------------
 # Selected Object
 # ----------------------------------------------------
 
@@ -484,22 +453,82 @@ def highlight_selected(frame, box):
     if box is None:
         return
 
-    x1,y1,x2,y2 = map(int, box)
+    x1, y1, x2, y2 = map(int, box)
+
+    color = (0, 220, 255)
+
+    length = 22
+    thickness = 3
+
+    # Top Left
+    cv2.line(frame, (x1, y1), (x1 + length, y1), color, thickness)
+    cv2.line(frame, (x1, y1), (x1, y1 + length), color, thickness)
+
+    # Top Right
+    cv2.line(frame, (x2, y1), (x2 - length, y1), color, thickness)
+    cv2.line(frame, (x2, y1), (x2, y1 + length), color, thickness)
+
+    # Bottom Left
+    cv2.line(frame, (x1, y2), (x1 + length, y2), color, thickness)
+    cv2.line(frame, (x1, y2), (x1, y2 - length), color, thickness)
+
+    # Bottom Right
+    cv2.line(frame, (x2, y2), (x2 - length, y2), color, thickness)
+    cv2.line(frame, (x2, y2), (x2, y2 - length), color, thickness)
+
+    overlay = frame.copy()
+
+    cv2.rectangle(
+        overlay,
+        (x1, y1),
+        (x2, y2),
+        color,
+        -1
+    )
+
+    cv2.addWeighted(
+        overlay,
+        0.08,
+        frame,
+        0.92,
+        0,
+        frame
+    )
+
+    text = "SELECTED"
+
+    (tw, th), _ = cv2.getTextSize(
+        text,
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.60,
+        2
+    )
 
     cv2.rectangle(
         frame,
-        (x1,y1),
-        (x2,y2),
-        (255,220,0),
-        3
+        (x1, y1 - 34),
+        (x1 + tw + 18, y1 - 5),
+        (20, 20, 20),
+        -1
+    )
+
+    cv2.rectangle(
+        frame,
+        (x1, y1 - 34),
+        (x1 + tw + 18, y1 - 5),
+        color,
+        2
     )
 
     cv2.putText(
         frame,
-        "SELECTED",
-        (x1,y1-12),
+        text,
+        (x1 + 8, y1 - 12),
         cv2.FONT_HERSHEY_SIMPLEX,
-        0.7,
-        (255,220,0),
+        0.60,
+        (255, 255, 255),
         2
     )
+    
+    
+    

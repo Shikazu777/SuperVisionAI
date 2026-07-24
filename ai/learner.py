@@ -1,6 +1,7 @@
 import os
-import time
 import cv2
+import time
+import numpy as np
 
 from ai.clip_model import ClipModel
 from ai.database import Database
@@ -18,7 +19,10 @@ class Learner:
 
         self.db = Database()
 
-        os.makedirs("data/learned_objects", exist_ok=True)
+        os.makedirs(
+            "data/learned_objects",
+            exist_ok=True
+        )
 
         self.selected_box = None
 
@@ -26,33 +30,47 @@ class Learner:
 
         self.learning = False
 
+        self.progress = 0
+
+        self.samples_needed = 20
+
+        self.embeddings = []
+
+    # -------------------------------------------------
 
     def set_box(self, box):
 
         self.selected_box = box
 
+    # -------------------------------------------------
 
     def clear_box(self):
 
         self.selected_box = None
 
+    # -------------------------------------------------
 
     def get_last_object(self):
 
         return self.last_object
 
+    # -------------------------------------------------
 
     def has_selection(self):
 
         return self.selected_box is not None
 
+    # -------------------------------------------------
 
     def crop_selected(self, frame):
 
         if self.selected_box is None:
             return None
 
-        x1, y1, x2, y2 = map(int, self.selected_box)
+        x1, y1, x2, y2 = map(
+            int,
+            self.selected_box
+        )
 
         x1 = max(0, x1)
         y1 = max(0, y1)
@@ -69,7 +87,8 @@ class Learner:
             return None
 
         return crop
-
+    
+        # -------------------------------------------------
 
     def learn(self, frame, object_name):
 
@@ -86,32 +105,85 @@ class Learner:
         if crop is None:
             return False
 
-        embedding = self.clip.embedding(crop)
+        self.learning = True
 
-        self.db.add(object_name, embedding)
+        self.progress = 0
+
+        self.embeddings = []
+
+        for i in range(self.samples_needed):
+
+            embedding = self.clip.embedding(crop)
+
+            self.embeddings.append(embedding)
+
+            self.progress = int(
+                ((i + 1) / self.samples_needed) * 100
+            )
+
+        average_embedding = np.mean(
+            self.embeddings,
+            axis=0
+        )
+
+        norm = np.linalg.norm(
+            average_embedding
+        )
+
+        if norm != 0:
+
+            average_embedding = (
+                average_embedding / norm
+            )
+
+        self.db.add(
+            object_name,
+            average_embedding
+        )
 
         filename = (
-            f"data/learned_objects/"
+            "data/learned_objects/"
             f"{object_name}_{int(time.time())}.png"
         )
 
-        cv2.imwrite(filename, crop)
+        cv2.imwrite(
+            filename,
+            crop
+        )
 
         self.last_object = object_name
 
-        print(f"Learned : {object_name}")
+        self.learning = False
+
+        self.progress = 100
 
         return True
 
+    # -------------------------------------------------
+
+    def is_learning(self):
+
+        return self.learning
+
+    # -------------------------------------------------
+
+    def get_progress(self):
+
+        return self.progress
+    
+        # -------------------------------------------------
 
     def draw_selection(self, frame):
 
         if self.selected_box is None:
             return
 
-        x1, y1, x2, y2 = map(int, self.selected_box)
+        x1, y1, x2, y2 = map(
+            int,
+            self.selected_box
+        )
 
-        color = (255, 220, 0)
+        color = (0, 220, 255)
 
         cv2.rectangle(
             frame,
@@ -124,13 +196,14 @@ class Learner:
         cv2.putText(
             frame,
             "SELECTED",
-            (x1, y1 - 12),
+            (x1, y1 - 10),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.75,
+            0.70,
             color,
             2
         )
 
+    # -------------------------------------------------
 
     def draw_preview(self, frame):
 
@@ -153,8 +226,8 @@ class Learner:
 
         ph, pw = preview.shape[:2]
 
-        x = frame.shape[1] - pw - 20
-        y = frame.shape[0] - ph - 20
+        x = frame.shape[1] - pw - 25
+        y = frame.shape[0] - ph - 30
 
         frame[
             y:y + ph,
@@ -171,10 +244,55 @@ class Learner:
 
         cv2.putText(
             frame,
-            "Learning Preview",
+            "Preview",
             (x, y - 10),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.55,
+            0.60,
             (255, 255, 255),
             2
         )
+
+        if self.learning:
+
+            bar_x = x
+            bar_y = y + ph + 12
+
+            bar_w = pw
+
+            cv2.rectangle(
+                frame,
+                (bar_x, bar_y),
+                (bar_x + bar_w, bar_y + 18),
+                (45, 45, 45),
+                -1
+            )
+
+            filled = int(
+                bar_w * self.progress / 100
+            )
+
+            cv2.rectangle(
+                frame,
+                (bar_x, bar_y),
+                (bar_x + filled, bar_y + 18),
+                (0, 220, 255),
+                -1
+            )
+
+            cv2.rectangle(
+                frame,
+                (bar_x, bar_y),
+                (bar_x + bar_w, bar_y + 18),
+                (255, 255, 255),
+                1
+            )
+
+            cv2.putText(
+                frame,
+                f"Learning... {self.progress}%",
+                (bar_x, bar_y + 38),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.55,
+                (255, 255, 255),
+                2
+            )
